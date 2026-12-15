@@ -1,5 +1,7 @@
 import numpy as np
-from scipy.interpolate import interp1d, interp2d
+import scipy
+from scipy.interpolate import interp1d, interp2d, RectBivariateSpline
+from packaging.version import Version
 
 def sample(P_num, n_samples, **kwargs):
     # Get key word arguments
@@ -38,10 +40,14 @@ def sample(P_num, n_samples, **kwargs):
         Resolution factor should be of type integer.''')
 
     # Interpolate probability density on reduced scale coordinates
-    P = interp2d(Yf(axes[1]), Xf(axes[0]), P_num.T)
-
-    # Redefining axes with resolution factor
-    tmp_axes = [np.linspace(0, 1, int(r*P_num.T.shape[i])) for i in range(2)]
+    # and edefining axes with resolution factor
+    if Version(scipy.__version__) <= Version('1.14'):
+        P = interp2d(Yf(axes[1]), Xf(axes[0]), P_num.T)
+        tmp_axes = [np.linspace(0, 1, int(r * P_num.T.shape[i])) for i in range(2)]
+    else:
+        P0 = RectBivariateSpline(Yf(axes[1]), Xf(axes[0]), P_num, kx=1, ky=1)
+        P = lambda xnew, ynew: P0(xnew, ynew).T
+        tmp_axes = [np.linspace(0, 1, int(r * P_num.shape[i])) for i in range(1, -1, -1)]
 
     # Column distribution
     P_col = P(tmp_axes[1], tmp_axes[0]).sum(1)
@@ -49,12 +55,14 @@ def sample(P_num, n_samples, **kwargs):
     # Randomly sample values along x
     idx = _gendist(P_col, n_samples)
     x0 = Xr(tmp_axes[0])[idx]
+    [P(tmp_axes[1], Xf(i)) for i in x0]
 
     # Randomly sample values along y
     try:
-        idx = [_gendist(P(tmp_axes[1], Xf(i)), 1) for i in x0]
+        idx = [_gendist(np.squeeze(P(tmp_axes[1], Xf(i))), 1) for i in x0]
     except:
         idx = _gendist(P(tmp_axes[1], Xf(x0)), 1)
+
     y0 = Yr(tmp_axes[1])[np.squeeze(idx)]
 
     if noise is False:
